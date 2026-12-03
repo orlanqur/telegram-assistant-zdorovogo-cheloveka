@@ -110,8 +110,12 @@ def item_line(conn, n, it, now):
         return f"<b>{n}.</b> {mark}{logic.esc(it['summary'])}{due}{note}"
     head, when, quote = logic.ref(conn, it["chat_id"], it["msg_id"], now)
     who = f"{logic.esc(it['who'])}: " if it["who"] else ""
+    m = conn.execute("SELECT text FROM messages WHERE chat_id=? AND id=? AND deleted_at IS NULL",
+                     (it["chat_id"], it["msg_id"])).fetchone()
+    urls = "".join(f'\n🔗 <a href="{logic.esc(u)}">{logic.esc(logic.cut(u.split("//", 1)[1], 60))}</a>'
+                   for u in logic.links(m["text"] if m else ""))
     return (f"<b>{n}.</b> {mark}{head} · {when}{due}\n{who}{logic.esc(it['summary'])}{note}"
-            + (f"\n<blockquote>{quote}</blockquote>" if quote else ""))
+            + (f"\n<blockquote>{quote}</blockquote>" if quote else "") + urls)
 
 
 def open_items(conn, kinds, now):
@@ -159,7 +163,7 @@ def promises_screen(conn):
     if not items:
         return "Открытых обязательств нет.", []
     text, rows, n = "", [], 0
-    for kind, title in (("mine", "🤝 Я обещал"), ("theirs", "📥 Мне обещали"), ("task", "📝 Мои задачи")):
+    for kind, title in (("mine", "🤝 На мне"), ("theirs", "📥 Мне обещали"), ("task", "📝 Мои задачи")):
         part = [it for it in items if it["kind"] == kind][:4]     # коротко: кнопки должны стоять под своими пунктами
         if not part:
             continue
@@ -287,6 +291,9 @@ def urgent(conn):
     """Раз в час между сводками: оценить свежие входящие и сообщить о срочных."""
     brain.waiting(conn, fresh=True)
     push_urgent(conn)
+    # поручение попадает в список за час, а не к вечерней сводке; большой хвост (после загрузки
+    # истории) разбирается крупнее — в пределах запаса вызовов, который держит сам разбор
+    brain.promises(conn, max_batches=8 if logic.coverage(conn, db.now())[2] > 1500 else 2)
 
 
 def remind(conn):
@@ -337,12 +344,15 @@ def status(conn):
     backup = db.kv_get(conn, "last_backup")
     ok = state == "ok" and beat and hb < 180
     found = docs.stats()
+    work, behind, left = logic.coverage(conn, now)
     return "\n".join([
         f"{'🟢' if ok else '🔴'} <b>Сборщик:</b> {coll}",
         f"📚 <b>История:</b> чатов {done} из {total}" + (f" (недоступно: {failed})" if failed else "")
         + f", сообщений {n}" + (f", с {brain.local(conn, first, '%d.%m.%Y')}" if first else ""),
         f"⚡ <b>Свежесть:</b> последнее сообщение дошло за {logic.esc(db.kv_get(conn, 'live_lag', '—'))} с; "
         f"проверка «чтение не трогает непрочитанные»: {logic.esc(db.kv_get(conn, 'readonly_check', 'ещё не было'))}",
+        "🗂 <b>Разбор на задачи:</b> " + (f"рабочих чатов {work}, все разобраны" if not behind else
+                                           f"рабочих чатов {work}, с хвостом {behind} — в очереди сообщений: {left}"),
         f"🧠 <b>Модель:</b> вызовов сегодня {brain.calls_today(conn)} из {db.get(conn, 'llm_cap')}"
         + (f"; лимит подписки до {brain.local(conn, limit, '%H:%M')}" if limit > now else ""),
         f"✉️ <b>Отправка:</b> {'включена (только по кнопке)' if db.get(conn, 'sending') == 'on' else 'запрещена'}",

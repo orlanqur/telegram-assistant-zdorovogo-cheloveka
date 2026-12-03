@@ -129,6 +129,12 @@ def connect(path=None):
             except sqlite3.OperationalError:      # простительно, только если второй процесс успел раньше
                 if col not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
                     raise
+    if kv_get(conn, "promise_ver") != "2":      # разбор научился видеть поручения — пройти окно заново
+        conn.execute("BEGIN IMMEDIATE")          # бот и сборщик стартуют вместе: сброс — ровно один раз
+        if kv_get(conn, "promise_ver") != "2":
+            conn.execute("UPDATE chats SET promise_cursor=0")
+            kv_put(conn, "promise_ver", "2")
+        conn.execute("COMMIT")
     return conn
 
 

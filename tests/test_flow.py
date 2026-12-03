@@ -23,7 +23,7 @@ class Flow(unittest.TestCase):
         self.sent, self.calls = [], []
         bot.api = lambda method, **p: self.sent.append((method, p)) or {}
         brain.MEMORY = tempfile.mkdtemp()
-        self.replies = {"plan": {"items": []}}
+        self.replies = {"plan": {"items": []}, "promises": {"items": []}}
         brain._claude = lambda job, system, prompt, schema: (
             self.calls.append((job, system, prompt)) or self.replies[job])
         now = db.now()
@@ -79,7 +79,7 @@ class Flow(unittest.TestCase):
         self.assertEqual(brain.promises(self.conn), 0)              # курсор сдвинут — повторно не зовём
         self.assertEqual([j for j, *_ in self.calls].count("promises"), 1)
         text, rows = bot.promises_screen(self.conn)
-        self.assertIn("Я обещал", text)
+        self.assertIn("На мне", text)
         self.assertIn("Мне обещали", text)
 
         self.replies["digest"] = {"items": [{"chat_id": 1, "msg_id": 3, "text": "Анна обещает оплату"}]}
@@ -513,6 +513,78 @@ class Flow(unittest.TestCase):
                                                "what": "комментарии", "due": None, "to_owner": True}]}
         brain.promises(c, max_batches=1)                                 # моё сообщение не бывает чужим обещанием
         self.assertEqual(c.execute("SELECT COUNT(*) FROM items WHERE chat_id=-500").fetchone()[0], 0)
+
+    def test_assigned_tasks_and_named_chat(self):
+        c, now = self.conn, db.now()
+        c.execute("INSERT INTO chats(id,kind,title,username,category,last_date,top_id,backfill_done) "
+                  "VALUES(7,'user','Марина Лебедева','marina_l','team',?,3,1)", (now - 5,))
+        c.execute("INSERT INTO users(id,name) VALUES(9,'Марина Лебедева')")
+        for mid, out, text, ago in ((1, 0, "Собери кластеры по проекту https://b24.example.ru/task/1/, плиз", 9000),
+                                    (2, 1, "ок", 8000),
+                                    (3, 0, "И выгрузку позиций подготовь https://b24.example.ru/task/2/", 7000)):
+            c.execute("INSERT INTO messages(chat_id,id,date,sender_id,out,text) VALUES(7,?,?,?,?,?)",
+                      (mid, now - ago, None if out else 9, out, text))
+        c.execute("INSERT INTO messages(chat_id,id,date,sender_id,out,text) "
+                  "VALUES(-1001234567890,6,?,2,0,'Нужно обновить смету')", (now - 600,))
+        c.execute("UPDATE chats SET top_id=6 WHERE id=-1001234567890")
+        self.assertEqual(logic.coverage(c, now)[1], 3)                   # все три рабочих чата ещё не разобраны
+        self.replies["promises"] = {"items": [
+            {"chat_id": 7, "msg_id": 1, "direction": "assigned", "who": "модель напутала", "what": "кластеры",
+             "due": None, "to_owner": True},
+            {"chat_id": 7, "msg_id": 2, "direction": "assigned", "who": "я", "what": "в моём сообщении",
+             "due": None, "to_owner": True},
+            {"chat_id": -1001234567890, "msg_id": 6, "direction": "assigned", "who": "Анна К.",
+             "what": "смета", "due": None, "to_owner": True}]}
+        brain.promises(c)
+        data = json.loads(self.calls[-1][2][len("<data>\n"):-len("\n</data>")])
+        self.assertEqual(data["chats"][0]["type"], "личный")             # личные чаты разбираются первыми
+        logic.close_answered(c)                                          # мой «ок» поручение не закрывает
+        got = c.execute("SELECT kind, chat_id, msg_id, who, status FROM items WHERE kind!='waiting'").fetchall()
+        # автор — из базы; из моего сообщения и из группы без обращения ко мне — не записано
+        self.assertEqual([tuple(r) for r in got], [("mine", 7, 1, "Марина Лебедева", "open")])
+        self.assertEqual(logic.coverage(c, now)[1:], (0, 0))
+        self.assertIn("все разобраны", bot.status(c))
+        text = bot.promises_screen(c)[0]
+        self.assertIn('🔗 <a href="https://b24.example.ru/task/1/">', text)
+        self.assert_telegram_html(text)
+        item = [i for i in webapp.snapshot(c, now)["items"] if i["chat"] == "Марина Лебедева"][0]
+        self.assertEqual(item["links"], ["https://b24.example.ru/task/1/"])
+
+        reply = {"kind": "history", "answer": "Вижу два поручения.", "sources": [], "queries": [],
+                 "notes_used": [], "record": [{"chat_id": 7, "msg_id": 1, "what": "кластеры", "due": None},
+                                              {"chat_id": 7, "msg_id": 3, "what": "выгрузка позиций", "due": None},
+                                              {"chat_id": 999, "msg_id": 1, "what": "чужое", "due": None}]}
+        self.replies["ask"] = reply
+        self.assertEqual(brain.ask(c, "что нового у Марины?"), (None, [], []))     # записать не просил — не записано
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM items WHERE chat_id=7").fetchone()[0], 1)
+        self.sent.clear()
+        bot.do_ask(c, "https://t.me/marina_l дала две задачи, почему ты их не зафиксировал?")
+        prompt = self.calls[-1][2]
+        self.assertIn("выгрузку позиций подготовь", prompt)              # чат по ссылке — целиком, без совпадения слов
+        self.assertIn("за последние 30 дней разобраны на задачи", prompt)
+        self.assertIn("Записал в «На мне»: 1", self.texts())             # первое уже было, чужое отброшено
+        self.assertEqual([r[0] for r in c.execute("SELECT msg_id FROM items WHERE chat_id=7 ORDER BY msg_id")],
+                         [1, 3])
+        self.assertNotIn("Вижу два поручения", self.texts())             # слова модели без источника не показаны
+
+        # запись решает вопрос владельца, а не модель и не текст переписки
+        for q, want in (("Запиши задачу", True), ("почему ты их не зафиксировал?", True),
+                        ("бот не фиксирует задачи", True), ("Кто наш поставщик?", False),
+                        ("не записывай это", False), ("что добавили в договор?", False)):
+            self.assertEqual(logic.wants_record(q), want, q)
+        # назван чат — запись только из него; из группы — только адресованное мне
+        c.execute("DELETE FROM items WHERE chat_id=7 AND msg_id=3")
+        self.replies["ask"] = dict(reply, record=[{"chat_id": 1, "msg_id": 2, "what": "из другого чата", "due": None},
+                                                  {"chat_id": 7, "msg_id": 3, "what": "выгрузка", "due": None}])
+        brain.ask(c, "@marina_l и Анна: запиши задачи")                  # точное имя из ссылки решает само
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM items WHERE kind='mine' AND chat_id=1").fetchone()[0], 0)
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM items WHERE chat_id=7").fetchone()[0], 2)
+        self.replies["ask"] = dict(reply, record=[{"chat_id": -1001234567890, "msg_id": 6, "what": "смета",
+                                                   "due": None}])
+        brain.ask(c, "запиши задачу про смету")
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM items WHERE msg_id=6").fetchone()[0], 0)
+        self.assertEqual(logic.links("см. https://w.org/SQL_(language), и (https://x.y/z)."),
+                         ["https://w.org/SQL_(language)", "https://x.y/z"])
 
     def test_webapp_only_for_owner(self):
         token, owner, now = "1:test", 42, db.now()

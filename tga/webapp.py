@@ -73,6 +73,7 @@ def snapshot(conn, now):
             "snoozed": r["snooze_until"] > now,
             "until": brain.local(conn, r["snooze_until"], "%d.%m") if r["snooze_until"] > now else "",
             "chat": r["title"] or "", "link": link, "quote": logic.cut(r["msg_text"] or "", 240),
+            "links": logic.links(r["msg_text"]),
             "at": r["msg_date"] or r["created_at"]})
     shown = {it["id"] for it in items}      # причина из плана не должна пережить скрытие самого пункта
     plan = [[i, why] for i, why in logic.saved_plan(conn, today) if i in shown]

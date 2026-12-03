@@ -91,7 +91,7 @@ textarea:focus,input:focus{box-shadow:0 0 0 2px var(--accent)}
 "use strict";
 const tg = window.Telegram && Telegram.WebApp || {};
 const DEMO = !tg.initData && location.search.includes("demo");
-const KIND = {waiting: ["Ответить", "var(--reply)"], mine: ["Я обещал", "var(--mine)"],
+const KIND = {waiting: ["Ответить", "var(--reply)"], mine: ["На мне", "var(--mine)"],
               theirs: ["Мне обещали", "var(--theirs)"], task: ["Моя задача", "var(--task)"]};
 const EMPTY = {items: [], plan: [], today: "", week_ago: "", now: 0, more: 0};
 let S = EMPTY, tab = "today", toastTimer = 0, chain = Promise.resolve(), locked = false;
@@ -101,7 +101,7 @@ const inPlan = it => S.plan.findIndex(p => p[0] === it.id);
 const TABS = [
   ["today", "Сегодня", it => live(it) && (it.pinned || inPlan(it) >= 0 || (it.due && it.due <= S.today && it.due >= S.week_ago) || (it.kind === "waiting" && it.urgency === 3))],
   ["reply", "Ответить", it => live(it) && it.kind === "waiting"],
-  ["mine", "Я обещал", it => live(it) && it.kind === "mine"],
+  ["mine", "На мне", it => live(it) && it.kind === "mine"],
   ["theirs", "Мне обещали", it => live(it) && it.kind === "theirs"],
   ["own", "Свои", it => live(it) && it.kind === "task"],
   ["later", "Отложено", it => it.status === "later" || (it.status === "open" && it.snoozed)],
@@ -255,6 +255,7 @@ function details(it) {
   sheet(h("h2", null, KIND[it.kind][0] + (it.chat ? " · " + it.chat : "")),
     h("label", null, "Суть", text), h("label", null, "Срок", due), h("label", null, "Заметка для себя", note),
     it.quote ? h("div", {className: "quote"}, "«" + it.quote + "»") : null,
+    (it.links || []).length ? h("div", {className: "row"}, ...it.links.map(u => h("button", {className: "btn", onclick: () => tg.openLink ? tg.openLink(u) : window.open(u)}, "🔗 " + u.split("/")[2]))) : null,
     h("div", {className: "row"},
       it.kind !== "task" && it.status === "open" ? h("button", {className: "btn", onclick: () => { closeSheet(); buzz("ok"); load({op: "draft", id: it.id}).then(out => toast(DEMO ? "Показ: черновик пришёл бы в чат с ботом" : out && out.ok ? "Готовлю черновик — пришлю в чат" : "Черновик заказать не удалось")); }}, "✍️ Черновик") : null,
       it.link ? h("button", {className: "btn", onclick: () => tg.openTelegramLink ? tg.openTelegramLink(it.link) : window.open(it.link)}, "Открыть чат") : null,

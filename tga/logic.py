@@ -71,6 +71,22 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def links(text, n=3):
+    """Внешние ссылки из текста сообщения (карточка в трекере, документ) — показать рядом с пунктом.
+
+    ponytail: только ссылки, написанные текстом; спрятанные под словом Telegram хранит отдельно,
+    сборщик их не сохраняет — добавить, если такие встретятся.
+    """
+    out = []
+    for u in re.findall(r"https?://[^\s<>\"'`]+", text or ""):
+        u = u.rstrip(".,;:!?")
+        for a, b in ("()", "[]"):      # скобка — часть адреса, только если у неё есть пара
+            while u.endswith(b) and u.count(b) > u.count(a):
+                u = u[:-1].rstrip(".,;:!?")
+        out.append(u)
+    return list(dict.fromkeys(out))[:n]
+
+
 def ref(conn, chat_id, msg_id, now):
     """Привязка к сообщению для показа владельцу: (заголовок-ссылка, давность, цитата)."""
     r = conn.execute(
@@ -293,8 +309,10 @@ def owner_names(conn):
     return [n.strip() for n in names.split(",") if len(n.strip()) >= 3]
 
 
-def promise_to_owner(conn, chat_id, msg_id):
+def promise_to_owner(conn, chat_id, msg_id, strict=False):
     """Есть ли у чужого обещания в группе признак, что оно дано владельцу. Модель одна этого не решает.
+
+    strict — для поручений: участия в разговоре мало, нужен адрес (ответ мне, упоминание, имя).
 
     Признаки, привязанные к самому обещанию: это ответ на сообщение владельца; его упомянули;
     к нему обратились по имени (в любом падеже — сравнение по основе); либо он участвует в этом
@@ -311,6 +329,8 @@ def promise_to_owner(conn, chat_id, msg_id):
     stems = [re.escape(n.lower()[:max(4, len(n) - 2)]) for n in owner_names(conn)]
     if stems and re.search(r"(?<!\w)(?:" + "|".join(stems) + ")", (m["text"] or "").lower()):
         return True
+    if strict:
+        return False
     before = conn.execute("SELECT out, date FROM messages WHERE chat_id=? AND id<? AND deleted_at IS NULL "
                           "ORDER BY id DESC LIMIT 12", (chat_id, msg_id)).fetchall()
     return any(r["out"] and m["date"] - 86400 <= r["date"] <= m["date"] for r in before)
@@ -320,7 +340,7 @@ def check_promises(resp, allowed):
     out = []
     for it in _items(resp):
         ref = _ref(it, allowed)
-        _need(it.get("direction") in ("mine", "theirs"), "direction")
+        _need(it.get("direction") in ("mine", "theirs", "assigned"), "direction")
         _need(isinstance(it.get("who"), str) and isinstance(it.get("what"), str) and it["what"].strip(),
               "who/what")
         due = it.get("due")
@@ -416,6 +436,57 @@ def search(conn, question, limit=30):
                      "from": "я" if r["out"] else (r["name"] or "собеседник"),
                      "text": cut(r["text"], 600)})
     return hits
+
+
+def named_chats(conn, question, limit=3):
+    """Чаты, которые владелец назвал в вопросе: ссылка t.me/имя или @имя, иначе слово из названия чата.
+
+    Точное имя из ссылки решает само: по словам тогда не ищем. По слову чат берётся, только если
+    совпадение однозначно — не больше двух чатов; «проект», подходящее к десятку названий, — не имя.
+    ponytail: слово сравнивается с началом слова в названии (у личных чатов — от трёх букв, чтобы
+    «Маши» нашло «Маша»; у групп — от четырёх). «Маша» не найдёт «Марию» — выручает ссылка на профиль.
+    """
+    marks = ",".join("?" * len(ACTIVE_CATS))
+    chats = conn.execute(f"SELECT id, kind, title, username FROM chats WHERE muted=0 AND category IN ({marks}) "
+                         "ORDER BY last_date DESC", ACTIVE_CATS).fetchall()
+    names = {n.lower() for n in re.findall(r"(?:t\.me/|@)(\w{4,})", question)}
+    out = [c["id"] for c in chats if (c["username"] or "").lower() in names]
+    if out:
+        return out[:limit]
+    for w in re.findall(r"\w{4,}", re.sub(r"\S*t\.me/\S+|@\w+", " ", question.lower())):
+        if w in STOP:
+            continue
+        stem = w[:max(3, len(w) - 2)]
+        hit = [c["id"] for c in chats if (len(stem) > 3 or c["kind"] == "user")
+               and re.search(r"(?<!\w)" + re.escape(stem), (c["title"] or "").lower())]
+        out += hit if len(hit) <= 2 else []
+    return list(dict.fromkeys(out))[:limit]
+
+
+def wants_record(question):
+    """Просит ли владелец записать задачу: команда («запиши», «зафиксируй») или упрёк («почему не записал»).
+
+    Решает текст самого вопроса, а не модель: её ответ зависит от чужой переписки.
+    """
+    q = question.lower()
+    if re.search(r"\bне\s+(?:записывай|запиши|фиксируй|зафиксируй|заводи|заведи|добавляй|добавь|вноси|внеси"
+                 r"|ставь|поставь)", q):
+        return False
+    return bool(re.search(r"\b(?:запиши|зафиксируй|заведи|добавь|внеси|поставь)\w*"
+                          r"|\bне\s+(?:записал|записыва|зафиксировал|фиксиру|зав[её]л|добавил|вн[её]с|поставил)", q))
+
+
+def coverage(conn, now):
+    """Сколько рабочих чатов и сообщений ещё не разобрано на задачи: (чатов всего, с хвостом, сообщений)."""
+    marks, horizon = ",".join("?" * len(db.WORK)), now - 30 * 86400
+    total, behind = conn.execute(
+        f"SELECT COUNT(*), COALESCE(SUM(top_id>promise_cursor),0) FROM chats WHERE muted=0 "
+        f"AND category IN ({marks}) AND last_date>=?", (*db.WORK, horizon)).fetchone()
+    left = conn.execute(
+        f"SELECT COUNT(*) FROM messages m JOIN chats c ON c.id=m.chat_id WHERE c.muted=0 AND c.category IN ({marks}) "
+        "AND m.id>c.promise_cursor AND m.date>=? AND m.text!='' AND m.deleted_at IS NULL",
+        (*db.WORK, horizon)).fetchone()[0]
+    return total, behind, left
 
 
 # ---------- черновики: отправка только после кнопки ----------
