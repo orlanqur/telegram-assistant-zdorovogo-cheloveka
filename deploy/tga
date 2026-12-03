@@ -1,0 +1,5 @@
+#!/bin/sh
+# Ручной запуск от имени сервиса: sudo -u tgassist -H tga setup
+export TGA_DATA=/var/lib/tg-assistant PYTHONPATH=/opt/tg-assistant/current PATH="$HOME/.local/bin:$PATH"
+cd /var/lib/tg-assistant/home
+exec /opt/tg-assistant/current/venv/bin/python -m tga.cli "$@"

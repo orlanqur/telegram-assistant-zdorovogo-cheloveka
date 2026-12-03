@@ -1,0 +1,9 @@
+[Unit]
+Description=TG Assistant: проверка здоровья каждые 2 минуты
+
+[Timer]
+OnCalendar=*:0/2
+Persistent=true
+
+[Install]
+WantedBy=timers.target

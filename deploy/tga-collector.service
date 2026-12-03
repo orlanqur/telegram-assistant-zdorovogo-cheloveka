@@ -1,0 +1,34 @@
+[Unit]
+Description=TG Assistant: сборщик (MTProto, только чтение)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tgassist
+Group=tgassist
+Environment=TGA_DATA=/var/lib/tg-assistant PYTHONPATH=/opt/tg-assistant/current PYTHONUNBUFFERED=1
+EnvironmentFile=-/var/lib/tg-assistant/secrets/telegram.env
+ExecStart=/opt/tg-assistant/current/venv/bin/python -m tga.cli collector
+Restart=on-failure
+RestartSec=20
+MemoryMax=1G
+CPUQuota=60%
+RestartPreventExitStatus=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/tg-assistant /var/backups/tg-assistant
+InaccessiblePaths=-/var/lib/tg-assistant/secrets/bot.env -/var/lib/tg-assistant/secrets/claude.env
+
+[Install]
+WantedBy=multi-user.target

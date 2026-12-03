@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+*.session
+*.session-journal
+*.sqlite*
+*.db
+.venv/
+__pycache__/
+*.pyc
+data/
+logs/
+.DS_Store
+.claude/
+local.mk

@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Задачи</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{
+  --bg:var(--tg-theme-secondary-bg-color,#eef0f4); --card:var(--tg-theme-section-bg-color,var(--tg-theme-bg-color,#fff));
+  --text:var(--tg-theme-text-color,#14161a); --hint:var(--tg-theme-hint-color,#7c8594);
+  --accent:var(--tg-theme-button-color,#2f8cff); --on-accent:var(--tg-theme-button-text-color,#fff);
+  --danger:var(--tg-theme-destructive-text-color,#e5484d); --line:color-mix(in srgb,var(--hint) 22%,transparent);
+  --reply:#2f7fe8; --mine:#c97a06; --theirs:#1b9150; --task:#7c5ce0; --r:16px;
+  --gap:max(12px,env(safe-area-inset-left),env(safe-area-inset-right));
+}
+@media (prefers-color-scheme:dark){:root{--reply:#4b9bff;--mine:#f5a524;--theirs:#34c26f;--task:#a48bff;--bg:var(--tg-theme-secondary-bg-color,#0f1218);--card:var(--tg-theme-section-bg-color,var(--tg-theme-bg-color,#1b1f27));--text:var(--tg-theme-text-color,#f1f3f6);--hint:var(--tg-theme-hint-color,#8b93a3)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+header{position:sticky;top:0;z-index:5;padding-top:calc(14px + env(safe-area-inset-top)) !important;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);padding:14px 0 10px}
+.top{display:flex;align-items:baseline;justify-content:space-between;padding:0 calc(var(--gap) + 6px) 10px}
+h1{margin:0;font-size:26px;font-weight:700;letter-spacing:-.02em}
+#date{color:var(--hint);font-size:14px;font-variant-numeric:tabular-nums}
+nav{display:flex;gap:8px;overflow-x:auto;padding:0 calc(var(--gap) + 2px) 2px;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:6px;height:40px;padding:0 15px;border-radius:20px;background:var(--card);color:var(--hint);font-size:14px;font-weight:600;transition:background .18s,color .18s,transform .12s}
+.chip:active{transform:scale(.96)}
+.chip b{font-weight:600;font-variant-numeric:tabular-nums;opacity:.75}
+.chip.on{background:var(--accent);color:var(--on-accent)}
+main{padding:6px var(--gap) 0;display:flex;flex-direction:column;gap:10px}
+.group{margin:10px 6px 0;color:var(--hint);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.card{position:relative;background:var(--card);border-radius:var(--r);padding:14px 14px 10px 18px;box-shadow:0 1px 2px rgba(15,20,30,.05);overflow:hidden;transition:opacity .2s,transform .2s,max-height .25s,margin .25s,padding .25s}
+.card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--k)}
+.card.gone{opacity:0;transform:translateX(24px) scale(.98)}
+.card.closed .body{opacity:.55}
+.head{display:flex;align-items:center;gap:8px;min-height:24px}
+.kind{font-size:12px;font-weight:700;color:var(--k);letter-spacing:.02em}
+.who{flex:1;min-width:0;font-size:13px;color:var(--hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.star{width:44px;height:44px;margin:-12px -12px -12px 0;font-size:19px;line-height:44px;color:var(--hint);opacity:.55;transition:transform .15s,opacity .15s}
+.star.on{color:#f5b301;opacity:1}
+.star:active{transform:scale(.8)}
+.text{margin:6px 0 0;font-size:16px;line-height:1.38;font-weight:500;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.why{margin:6px 0 0;font-size:13px;color:var(--hint);font-style:italic;overflow-wrap:anywhere}
+.body{cursor:pointer;border-radius:8px;outline-offset:4px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.tag{max-width:100%;overflow-wrap:anywhere;font-size:12px;font-weight:600;padding:3px 9px;border-radius:9px;background:color-mix(in srgb,var(--hint) 14%,transparent);color:var(--hint);font-variant-numeric:tabular-nums}
+.tag.hot{background:color-mix(in srgb,var(--danger) 15%,transparent);color:var(--danger)}
+.tag.plan{background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent)}
+.acts{display:flex;gap:8px;margin:12px 0 0 -4px;padding-top:8px;border-top:1px solid var(--line)}
+.act{flex:1;height:44px;border-radius:12px;font-size:14px;font-weight:600;color:var(--hint);transition:background .15s,transform .12s}
+.act:active{transform:scale(.96);background:color-mix(in srgb,var(--hint) 14%,transparent)}
+.act:disabled,.btn:disabled{opacity:.5}
+.act.ok{color:var(--theirs)} .act.no{color:var(--danger)}
+.empty{margin:18vh 24px 0;text-align:center;color:var(--hint)}
+.empty .big{font-size:44px;margin-bottom:8px}
+.empty .btn{display:block;width:auto;margin:18px auto 0;padding:0 26px;flex:none}
+#add{position:fixed;right:18px;bottom:calc(22px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:29px;background:var(--accent);color:var(--on-accent);font-size:30px;line-height:58px;box-shadow:0 8px 22px color-mix(in srgb,var(--accent) 45%,transparent);transition:transform .15s;z-index:6}
+#add:active{transform:scale(.92)}
+#veil{position:fixed;inset:0;background:rgba(0,0,0,.42);opacity:0;pointer-events:none;transition:opacity .22s;z-index:8}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:9;background:var(--card);border-radius:22px 22px 0 0;padding:10px calc(var(--gap) + 6px) calc(18px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .26s cubic-bezier(.2,.8,.2,1);max-height:88vh;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain}
+body.sheet{overflow:hidden} body.sheet #veil{opacity:1;pointer-events:auto} body.sheet #sheet{transform:none}
+.grip{width:38px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 14px}
+#sheet h2{margin:0 0 12px;font-size:19px;font-weight:700;overflow-wrap:anywhere}
+.opt{display:flex;align-items:center;gap:12px;width:100%;height:52px;font-size:16px;font-weight:500;border-bottom:1px solid var(--line);text-align:left}
+.opt:last-child{border:0} .opt span{font-size:20px;width:26px;text-align:center}
+.opt:active{opacity:.6}
+label{display:block;margin:14px 0 0;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--hint)}
+textarea,input{display:block;width:100%;margin-top:6px;font:400 16px/1.4 inherit;font-family:inherit;letter-spacing:normal;text-transform:none;color:var(--text);background:var(--bg);border:0;border-radius:12px;padding:12px 14px;outline:0;resize:none}
+textarea:focus,input:focus{box-shadow:0 0 0 2px var(--accent)}
+.quote{margin-top:14px;padding:10px 12px;border-left:3px solid var(--line);border-radius:4px;color:var(--hint);font-size:14px;overflow-wrap:anywhere}
+.row{display:flex;gap:10px;margin-top:16px}
+.btn{flex:1;height:50px;border-radius:14px;font-size:16px;font-weight:600;background:var(--bg);transition:transform .12s}
+.btn:active{transform:scale(.97)} .btn.main{background:var(--accent);color:var(--on-accent)}
+#toast{position:fixed;left:14px;right:14px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:10;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:14px;background:#1e2330;color:#fff;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.28);opacity:0;pointer-events:none;transform:translateY(16px);transition:transform .25s cubic-bezier(.2,.8,.2,1),opacity .2s}
+#toast.on{transform:none;opacity:1;pointer-events:auto} #toast button{color:#7db8ff;font-weight:700;padding:10px 6px;margin:-10px -6px}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Задачи</h1><span id="date"></span></div>
+  <nav id="tabs"></nav>
+</header>
+<main id="list"></main>
+<button id="add" aria-label="Добавить задачу">+</button>
+<div id="veil"></div>
+<div id="sheet" role="dialog" aria-modal="true" inert></div>
+<div id="toast" role="status" aria-live="polite"><span></span><button hidden>Отменить</button></div>
+<script>
+"use strict";
+const tg = window.Telegram && Telegram.WebApp || {};
+const DEMO = !tg.initData && location.search.includes("demo");
+const KIND = {waiting: ["Ответить", "var(--reply)"], mine: ["Я обещал", "var(--mine)"],
+              theirs: ["Мне обещали", "var(--theirs)"], task: ["Моя задача", "var(--task)"]};
+const EMPTY = {items: [], plan: [], today: "", week_ago: "", now: 0, more: 0};
+let S = EMPTY, tab = "today", toastTimer = 0, chain = Promise.resolve(), locked = false;
+
+const live = it => it.status === "open" && !it.snoozed;
+const inPlan = it => S.plan.findIndex(p => p[0] === it.id);
+const TABS = [
+  ["today", "Сегодня", it => live(it) && (it.pinned || inPlan(it) >= 0 || (it.due && it.due <= S.today && it.due >= S.week_ago) || (it.kind === "waiting" && it.urgency === 3))],
+  ["reply", "Ответить", it => live(it) && it.kind === "waiting"],
+  ["mine", "Я обещал", it => live(it) && it.kind === "mine"],
+  ["theirs", "Мне обещали", it => live(it) && it.kind === "theirs"],
+  ["own", "Свои", it => live(it) && it.kind === "task"],
+  ["later", "Отложено", it => it.status === "later" || (it.status === "open" && it.snoozed)],
+  ["done", "Закрыто", it => it.status === "done" || it.status === "dismissed"]];
+const SAID = {done: "Отмечено как сделанное", drop: "Убрано: не нужно", later: "Убрано в долгий ящик", snooze: "Отложено"};
+const $ = id => document.getElementById(id);
+
+function h(tag, props, ...kids) {           // данные попадают в страницу только как текст
+  const el = Object.assign(document.createElement(tag), props || {});
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k);
+  return el;
+}
+const buzz = kind => { try { kind === "ok" ? tg.HapticFeedback.notificationOccurred("success") : tg.HapticFeedback.impactOccurred("light"); } catch (e) {} };
+
+function dueText(due) {
+  const gap = Math.round((new Date(due) - new Date(S.today)) / 864e5);
+  if (gap === 0) return "сегодня";
+  if (gap === 1) return "завтра";
+  const d = due.slice(8) + "." + due.slice(5, 7);
+  return gap < 0 ? "просрочено с " + d : "до " + d;
+}
+function ago(ts) {
+  const s = Math.max(60, S.now - ts);
+  return s < 3600 ? Math.floor(s / 60) + " мин" : s < 86400 ? Math.floor(s / 3600) + " ч" : Math.floor(s / 86400) + " дн";
+}
+
+async function api(body) {
+  if (DEMO) return demo(body);
+  const r = await fetch("api", {method: "POST", headers: {"Content-Type": "application/json", "X-Init-Data": tg.initData || ""}, body: JSON.stringify(body)});
+  if (r.status === 403) { blocked(); throw new Error("auth"); }
+  if (!r.ok) throw new Error("http " + r.status);
+  return r.json();
+}
+// Запросы идут по одному, и ответы применяются по порядку: старый ответ не перетрёт новый.
+function load(body) {
+  const run = chain.then(() => api(body || {op: "list"})).then(out => { if (!locked) { S = out; render(); } return out; });
+  chain = run.catch(() => {});
+  return run.catch(e => {
+    if (e.message !== "auth" && !locked) S.now ? toast("Не получилось. Проверь связь и попробуй ещё раз.") : failed();
+    return null;
+  });
+}
+function blocked() {                        // подпись устарела или её нет: прежние данные с экрана убираем
+  locked = true; S = EMPTY;
+  closeSheet(); $("sheet").replaceChildren(); $("toast").classList.remove("on"); $("tabs").replaceChildren(); $("add").hidden = true;
+  $("list").replaceChildren(h("div", {className: "empty"}, h("div", {className: "big"}, "🔒"),
+    "Это приложение открывается только из чата с ботом — кнопкой «Задачи». Если оно было открыто давно, закрой и открой заново."));
+}
+function failed() {
+  $("list").replaceChildren(h("div", {className: "empty"}, h("div", {className: "big"}, "📡"), "Не удалось загрузить задачи.",
+    h("button", {className: "btn main", onclick: () => load()}, "Повторить")));
+}
+
+function render() {
+  $("date").textContent = new Date(S.today + "T12:00:00").toLocaleDateString("ru-RU", {weekday: "short", day: "numeric", month: "long"});
+  $("tabs").replaceChildren(...TABS.map(([id, title, f]) => {
+    const n = S.items.filter(f).length;
+    return h("button", {className: "chip" + (id === tab ? " on" : ""), ariaPressed: String(id === tab), onclick: () => { tab = id; buzz(); render(); window.scrollTo(0, 0); }}, title, n ? h("b", null, String(n)) : null);
+  }));
+  let items = S.items.filter(TABS.find(t => t[0] === tab)[2]);
+  if (tab === "today") items.sort((a, b) => (inPlan(a) < 0) - (inPlan(b) < 0) || inPlan(a) - inPlan(b) || b.pinned - a.pinned);
+  if (!items.length) {
+    const empty = {today: ["☀️", "На сегодня ничего срочного."], reply: ["👌", "Никто не ждёт ответа."], mine: ["🤝", "Открытых обещаний нет."],
+                   theirs: ["📥", "Тебе никто ничего не должен."], own: ["📝", "Своих задач пока нет — добавь кнопкой «+»."],
+                   later: ["🗄", "В долгом ящике пусто."], done: ["✅", "За неделю ничего не закрыто."]}[tab];
+    return $("list").replaceChildren(h("div", {className: "empty"}, h("div", {className: "big"}, empty[0]), empty[1]));
+  }
+  const banner = S.more ? [h("div", {className: "group"}, "Показаны не все: ещё " + S.more + ". Закрой или отложи старое — остальные появятся.")] : [];
+  $("list").replaceChildren(...banner, ...items.map(card));
+}
+
+function card(it) {
+  const [label, color] = KIND[it.kind], closed = it.status !== "open" || it.snoozed, p = inPlan(it);
+  const el = h("div", {className: "card" + (it.status === "done" || it.status === "dismissed" ? " closed" : "")});
+  el.style.setProperty("--k", color);
+  const tags = [
+    it.due && h("span", {className: "tag" + (it.due <= S.today && !closed ? " hot" : "")}, "⏳ " + dueText(it.due)),
+    it.kind === "waiting" && it.urgency === 3 && !closed && h("span", {className: "tag hot"}, "🔥 срочно"),
+    p >= 0 && !closed && h("span", {className: "tag plan"}, "🎯 в плане дня"),
+    it.snoozed && h("span", {className: "tag"}, "⏰ до " + it.until),
+    it.status === "later" && h("span", {className: "tag"}, "🗄 долгий ящик"),
+    it.status === "done" && h("span", {className: "tag"}, "✓ сделано"),
+    it.status === "dismissed" && h("span", {className: "tag"}, "✕ не нужно"),
+    it.note && h("span", {className: "tag"}, "📝 " + it.note)].filter(Boolean);
+  const acts = closed
+    ? [h("button", {className: "act", onclick: () => act(it, "open", null, el)}, "↩︎ Вернуть в работу")]
+    : [h("button", {className: "act ok", onclick: () => act(it, "done", null, el)}, "✓ Готово"),
+       h("button", {className: "act", onclick: () => later(it, el)}, "⏰ Позже"),
+       h("button", {className: "act no", onclick: () => act(it, "drop", null, el)}, "✕ Не нужно")];
+  el.append(
+    h("div", {className: "head"}, h("span", {className: "kind"}, label),
+      h("span", {className: "who"}, it.kind === "task" ? "" : [it.chat, it.who && it.who !== it.chat ? it.who : "", ago(it.at)].filter(Boolean).join(" · ")),
+      !closed && h("button", {className: "star" + (it.pinned ? " on" : ""), ariaLabel: "Приоритет", ariaPressed: String(it.pinned), onclick: () => { buzz(); load({op: "act", id: it.id, action: it.pinned ? "unpin" : "pin"}); }}, it.pinned ? "★" : "☆")),
+    h("div", {className: "body", role: "button", tabIndex: 0, ariaLabel: "Открыть: " + it.text, onclick: () => details(it), onkeydown: e => { if (e.key === "Enter") details(it); }},
+      h("p", {className: "text"}, it.text),
+      p >= 0 && S.plan[p][1] && !closed ? h("p", {className: "why"}, S.plan[p][1]) : null,
+      tags.length ? h("div", {className: "tags"}, tags) : null),
+    h("div", {className: "acts"}, acts));
+  return el;
+}
+
+async function act(it, action, value, el) {
+  buzz(action === "done" ? "ok" : "");
+  closeSheet();
+  if (el) { el.classList.add("gone"); el.querySelectorAll("button").forEach(b => b.disabled = true); }
+  const out = await load({op: "act", id: it.id, action, value});
+  if (!out || !out.ok) {                    // не сохранилось — карточку возвращаем и говорим об этом
+    if (el && el.isConnected) { el.classList.remove("gone"); el.querySelectorAll("button").forEach(b => b.disabled = false); }
+    if (out) toast("Не получилось сохранить. Попробуй ещё раз.");
+    return;
+  }
+  const after = out.items.find(x => x.id === it.id);
+  if (action === "open") toast(after && after.status !== "open" ? "Этот пункт уже закрыт: ты ответил в чате" : "Возвращено в работу");
+  else toast(SAID[action], () => act(it, "open"));
+}
+
+function sheet(...kids) {
+  $("sheet").replaceChildren(h("div", {className: "grip"}), ...kids);
+  $("sheet").inert = false;
+  document.body.classList.add("sheet");
+  $("sheet").querySelectorAll("textarea,input").forEach(f => f.addEventListener("focus", () => setTimeout(() => f.scrollIntoView({block: "center", behavior: "smooth"}), 320)));
+}
+function closeSheet() { document.body.classList.remove("sheet"); $("sheet").inert = true; document.activeElement && document.activeElement.blur(); }
+$("veil").onclick = closeSheet;
+
+function later(it, el) {
+  buzz();
+  const opt = (icon, title, action, value) => h("button", {className: "opt", onclick: () => act(it, action, value, el)}, h("span", null, icon), title);
+  sheet(h("h2", null, "Когда вернуться?"), opt("🌤", "Завтра", "snooze", 1), opt("📆", "Через три дня", "snooze", 3),
+        opt("🗓", "Через неделю", "snooze", 7), opt("🗄", "В долгий ящик — без срока", "later"),
+        h("div", {className: "row"}, h("button", {className: "btn", onclick: closeSheet}, "Отмена")));
+}
+
+function details(it) {
+  buzz();
+  const text = h("textarea", {rows: 3, value: it.text, maxLength: 300}), due = h("input", {type: "date", value: it.due || ""}),
+        note = h("input", {type: "text", value: it.note, placeholder: "Например: жду макет от дизайнера", maxLength: 300});
+  const saveBtn = h("button", {className: "btn main"}, "Сохранить");
+  saveBtn.onclick = async () => {           // форма остаётся открытой, пока сервер не подтвердил
+    if (!text.value.trim()) return text.focus();
+    const value = {};                       // только изменённые поля: чужая свежая правка остальных не затирается
+    if (text.value.trim() !== it.text) value.text = text.value.trim();
+    if ((due.value || "") !== (it.due || "")) value.due = due.value || "";
+    if (note.value.trim() !== it.note) value.note = note.value.trim();
+    if (!Object.keys(value).length) return closeSheet();
+    saveBtn.disabled = true;
+    const out = await load({op: "act", id: it.id, action: "edit", value});
+    saveBtn.disabled = false;
+    if (out && out.ok) { closeSheet(); toast("Сохранено"); } else if (out) toast("Не получилось сохранить. Проверь срок и текст.");
+  };
+  sheet(h("h2", null, KIND[it.kind][0] + (it.chat ? " · " + it.chat : "")),
+    h("label", null, "Суть", text), h("label", null, "Срок", due), h("label", null, "Заметка для себя", note),
+    it.quote ? h("div", {className: "quote"}, "«" + it.quote + "»") : null,
+    h("div", {className: "row"},
+      it.kind !== "task" && it.status === "open" ? h("button", {className: "btn", onclick: () => { closeSheet(); buzz("ok"); load({op: "draft", id: it.id}).then(out => toast(DEMO ? "Показ: черновик пришёл бы в чат с ботом" : out && out.ok ? "Готовлю черновик — пришлю в чат" : "Черновик заказать не удалось")); }}, "✍️ Черновик") : null,
+      it.link ? h("button", {className: "btn", onclick: () => tg.openTelegramLink ? tg.openTelegramLink(it.link) : window.open(it.link)}, "Открыть чат") : null,
+      saveBtn));
+}
+
+$("add").onclick = () => {
+  buzz();
+  const text = h("textarea", {rows: 3, placeholder: "Что нужно сделать?", maxLength: 300, ariaLabel: "Что нужно сделать"}), due = h("input", {type: "date"});
+  const addBtn = h("button", {className: "btn main"}, "Добавить");
+  addBtn.onclick = async () => {
+    if (!text.value.trim()) return text.focus();
+    addBtn.disabled = true;
+    const out = await load({op: "add", text: text.value.trim(), due: due.value || ""});
+    addBtn.disabled = false;
+    if (out && out.ok) { closeSheet(); tab = "own"; render(); toast("Задача добавлена"); } else if (out) toast("Не получилось добавить.");
+  };
+  sheet(h("h2", null, "Новая задача"), text, h("label", null, "Срок, если есть", due),
+    h("div", {className: "row"}, h("button", {className: "btn", onclick: closeSheet}, "Отмена"), addBtn));
+  setTimeout(() => text.focus(), 280);
+};
+
+function toast(message, undo) {
+  const el = $("toast"), button = el.querySelector("button");
+  el.querySelector("span").textContent = message;
+  button.hidden = !undo;
+  button.onclick = () => { el.classList.remove("on"); button.hidden = true; undo(); };
+  el.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.classList.remove("on"); button.hidden = true; }, 4200);
+}
+
+// Режим показа с вымышленными данными: страница открыта в браузере с ?demo, без Telegram.
+function demo(body) {
+  if (!demo.items) {
+    const now = Math.floor(Date.now() / 1000), day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    const it = (id, kind, text, chat, extra) => Object.assign({id, kind, status: "open", text, who: "", due: null, urgency: 2, pinned: false, note: "", snoozed: false, until: "", chat, link: null, quote: "", at: now - id * 2700}, extra);
+    demo.items = [
+      it(1, "waiting", "Марина ждёт подтверждения созвона в среду в 15:00 и доступ к Метрике", "Марина Лебедева · Кухни Норд", {urgency: 3, quote: "Иван, добрый день! Сможете в среду в 15:00? И нужен доступ к Метрике."}),
+      it(2, "mine", "Прислать Олегу текст статьи для размещения", "Олег, вебмастер", {due: day(0), pinned: true}),
+      it(3, "theirs", "Дима обещал отчёт по позициям за ноябрь", "Агентство — команда", {who: "Дима", due: day(-2)}),
+      it(4, "waiting", "Игорь спрашивает, когда будет смета на второй этап", "Игорь · Стройдом", {quote: "Подскажите по смете на второй этап — когда ждать?"}),
+      it(5, "task", "Обновить прайс на аудит", "", {due: day(3)}),
+      it(6, "mine", "Согласовать с юристом договор на сопровождение", "Анна К.", {status: "later"}),
+      it(7, "theirs", "Клиент обещал оплатить счёт №214", "Кухни Норд", {who: "Бухгалтерия", snoozed: true, until: day(1).slice(8) + "." + day(1).slice(5, 7)}),
+      it(8, "waiting", "Спасибо за встречу, пришлите презентацию", "Вера · Оптика", {status: "done"})];
+    demo.plan = [[1, "клиент ждёт с утра, вопрос про доступ блокирует работу"], [2, "срок сегодня"], [3, "просрочено на два дня — пора напомнить"]];
+  }
+  const it = demo.items.find(x => x.id === body.id);
+  if (body.op === "add") demo.items.unshift({id: Date.now(), kind: "task", status: "open", text: body.text, who: "", due: body.due || null, urgency: 2, pinned: false, note: "", snoozed: false, until: "", chat: "", link: null, quote: "", at: Math.floor(Date.now() / 1000)});
+  if (body.op === "act" && it) {
+    const a = body.action;
+    if (a === "done") it.status = "done"; else if (a === "drop") it.status = "dismissed"; else if (a === "later") it.status = "later";
+    else if (a === "open") { it.status = "open"; it.snoozed = false; }
+    else if (a === "snooze") { const d = new Date(Date.now() + body.value * 864e5); it.snoozed = true; it.until = String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0"); }
+    else if (a === "pin" || a === "unpin") it.pinned = a === "pin";
+    else if (a === "edit") { const v = body.value; if ("text" in v) it.text = v.text; if ("due" in v) it.due = v.due || null; if ("note" in v) it.note = v.note; }
+  }
+  return Promise.resolve({ok: true, items: demo.items.map(x => ({...x})), plan: demo.plan, today: new Date().toISOString().slice(0, 10), week_ago: new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), now: Math.floor(Date.now() / 1000)});
+}
+
+try { tg.ready(); tg.expand(); } catch (e) {}
+// Подпись Telegram держим только в памяти страницы: копию, которую библиотека кладёт в хранилище вкладки, убираем.
+try { sessionStorage.removeItem("__telegram__initParams"); history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+if (!tg.initData && !DEMO) blocked(); else load();
+const refresh = () => { if (!document.hidden && !locked && !document.body.classList.contains("sheet")) load(); };
+document.addEventListener("visibilitychange", refresh);
+setInterval(refresh, 300000);               // пока приложение открыто, сроки и «отложено» не застывают
+</script>
+</body>
+</html>
