@@ -555,7 +555,10 @@ class Flow(unittest.TestCase):
                                               {"chat_id": 7, "msg_id": 3, "what": "выгрузка позиций", "due": None},
                                               {"chat_id": 999, "msg_id": 1, "what": "чужое", "due": None}]}
         self.replies["ask"] = reply
-        self.assertEqual(brain.ask(c, "что нового у Марины?"), (None, [], []))     # записать не просил — не записано
+        offer = brain.ask(c, "что нового у Марины?")[0]                 # записать не просил — только предложение
+        self.assertIn("Могу записать в «На мне»:\n• выгрузка позиций\nОтветь «да»", offer)
+        self.assertNotIn("кластеры", offer)                              # что уже в списке — не предлагаем
+        self.assertNotIn("Вижу два поручения", offer)                    # слова модели без источника не показаны
         self.assertEqual(c.execute("SELECT COUNT(*) FROM items WHERE chat_id=7").fetchone()[0], 1)
         self.sent.clear()
         bot.do_ask(c, "https://t.me/marina_l дала две задачи, почему ты их не зафиксировал?")
@@ -585,6 +588,69 @@ class Flow(unittest.TestCase):
         self.assertEqual(c.execute("SELECT COUNT(*) FROM items WHERE msg_id=6").fetchone()[0], 0)
         self.assertEqual(logic.links("см. https://w.org/SQL_(language), и (https://x.y/z)."),
                          ["https://w.org/SQL_(language)", "https://x.y/z"])
+
+    def test_dialog_memory_and_observer_chats(self):
+        c, now = self.conn, db.now()
+        db.put(c, "owner_names", "Иван, Ваня")
+        c.execute("INSERT INTO chats(id,kind,title,username,category,last_date,top_id,backfill_done) "
+                  "VALUES(7,'user','Марина Лебедева','marina_l','team',?,1,1)", (now - 5,))
+        c.execute("INSERT INTO messages(chat_id,id,date,sender_id,out,text) "
+                  "VALUES(7,1,?,9,0,'Подготовь выгрузку позиций')", (now - 900,))
+        # группа, где владелец только читает: участники ставят задачи друг другу
+        c.execute("INSERT INTO chats(id,kind,title,username,category,last_date,top_id,backfill_done) "
+                  "VALUES(-600,'group','Отдел: задачи и отчёты','plans_chat','team',?,2,1)", (now - 10,))
+        for mid, text in ((1, "Пётр, собери отчёт по ссылкам"), (2, "Сделаю завтра")):
+            c.execute("INSERT INTO messages(chat_id,id,date,sender_id,out,text) VALUES(-600,?,?,8,0,?)",
+                      (mid, now - 700 + mid, text))
+        c.execute("UPDATE chats SET promise_cursor=top_id WHERE id!=-600")
+        n = len(self.calls)
+        brain.promises(c)
+        self.assertEqual(len(self.calls), n)                             # наблюдатель: модель не звали
+        self.assertEqual(logic.coverage(c, now)[1], 0)                   # но чат считается разобранным
+        c.execute("INSERT INTO messages(chat_id,id,date,sender_id,out,text) "
+                  "VALUES(-600,3,?,8,0,'Ваня, глянь регламент')", (now - 600,))
+        c.execute("UPDATE chats SET top_id=3 WHERE id=-600")
+        brain.promises(c)
+        self.assertEqual(len(self.calls), n + 1)                         # позвали по имени — разбираем
+
+        self.assertEqual(logic.named_chats(c, "а теперь скажи, видишь ли задачи"), [])   # общие слова — не имя чата
+        reply = {"kind": "history", "answer": "Просит выгрузку позиций.", "sources": [{"chat_id": 7, "msg_id": 1}],
+                 "queries": [], "notes_used": [], "record": []}
+        self.replies["ask"] = reply
+        brain.ask(c, "что мне писала @marina_l?")
+        self.replies["ask"] = dict(reply, answer="Одна задача: выгрузка.",
+                                   record=[{"chat_id": 7, "msg_id": 1, "what": "выгрузка", "due": None}])
+        left = lambda: c.execute("SELECT COUNT(*) FROM items WHERE chat_id=7").fetchone()[0]  # noqa: E731
+        answer = brain.ask(c, "а что от неё на мне?")[0]
+        prompt = self.calls[-1][2]
+        self.assertIn("Подготовь выгрузку позиций", prompt)              # чат из прошлой реплики
+        self.assertIn('"dialog": [{"question": "что мне писала @marina_l?", "answer": "Просит выгрузку', prompt)
+        self.assertIn("Ответь «да»", answer)
+        self.assertEqual(left(), 0)                                      # предложил, но не записал
+        n = len(self.calls)
+        self.assertIn("Записал в «На мне»: 1", brain.ask(c, "да")[0])    # ровно показанное и без модели
+        self.assertEqual((left(), len(self.calls)), (1, n))
+        c.execute("DELETE FROM items WHERE chat_id=7")
+        brain.ask(c, "а что от неё на мне?")                             # снова предложение
+        self.replies["ask"] = dict(reply, record=[])
+        brain.ask(c, "давно она писала?")                                # не согласие; предложение на этом гаснет
+        brain.ask(c, "да")
+        self.assertEqual(left(), 0)
+        for q, want in (("да", True), ("Да, запиши!", True), ("давай", True), ("давно?", False),
+                        ("да, не записывай", False), ("запись готова?", False)):
+            self.assertEqual(logic.agrees(q), want, q)
+        self.replies["ask"] = dict(reply, sources=[])
+        brain.ask(c, "а что от неё на мне?")
+        brain.ask(c, "что в @nobody_here?")
+        self.assertIn('"named_chats": []', self.calls[-1][2])            # назвал другой чат — прежний не подставляем
+        self.assertNotIn("Подготовь выгрузку позиций", self.calls[-1][2])
+        c.execute("INSERT INTO chats(id,kind,title,category,last_date,top_id) VALUES(8,'user','Планета','team',?,0)",
+                  (now,))
+        self.assertEqual(logic.named_chats(c, "что в планета?"), [8])    # «планета» — не «планы»
+        self.replies["ask"] = dict(reply, sources=[{"chat_id": -600, "msg_id": 1}])
+        brain.ask(c, "что в @plans_chat?")
+        self.assertIn('"owner_part": "наблюдатель', self.calls[-1][2])
+        self.assertIn('"owner_part": "участвует"', [x for x in self.calls if "marina_l" in x[2]][-1][2])
 
     def test_webapp_only_for_owner(self):
         token, owner, now = "1:test", 42, db.now()

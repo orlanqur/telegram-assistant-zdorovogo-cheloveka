@@ -498,14 +498,18 @@ def background(fn, *args):
     threading.Thread(target=run, daemon=True).start()
 
 
+_asking = threading.Lock()      # вопросы — по одному: следующий должен видеть ответ на предыдущий
+
+
 def do_ask(conn, question):
-    answer, refs, notes = brain.ask(conn, question)
-    if answer is None:
-        return send("В переписке не нашёл ответа. Попробуй другими словами или /find слова.")
-    files = "\n".join(f"• <code>{logic.esc(n['path'])}</code>" + (f" — {logic.esc(n['heading'])}" if n["heading"] else "")
-                      for n in notes)
-    send(logic.esc(answer) + ("\n\n💬 <b>Источники</b>\n" + sources_text(conn, refs) if refs else "")
-         + ("\n\n📁 <b>Документы</b>\n" + files if files else ""))
+    with _asking:      # и ответ уходит под замком: порядок ответов = порядок реплик
+        answer, refs, notes = brain.ask(conn, question)
+        if answer is None:
+            return send("В переписке не нашёл ответа. Попробуй другими словами или /find слова.")
+        files = "\n".join(f"• <code>{logic.esc(n['path'])}</code>" + (f" — {logic.esc(n['heading'])}" if n["heading"] else "")
+                          for n in notes)
+        send(logic.esc(answer) + ("\n\n💬 <b>Источники</b>\n" + sources_text(conn, refs) if refs else "")
+             + ("\n\n📁 <b>Документы</b>\n" + files if files else ""))
 
 
 def do_find(conn, query):

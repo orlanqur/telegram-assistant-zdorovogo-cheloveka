@@ -309,6 +309,25 @@ def owner_names(conn):
     return [n.strip() for n in names.split(",") if len(n.strip()) >= 3]
 
 
+def called_by_name(conn, text):
+    """Обращаются ли в тексте к владельцу по имени (в любом падеже — сравнение по основе)."""
+    stems = [re.escape(n.lower()[:max(4, len(n) - 2)]) for n in owner_names(conn)]
+    return bool(stems and re.search(r"(?<!\w)(?:" + "|".join(stems) + ")", (text or "").lower()))
+
+
+def takes_part(conn, chat_id, now, days=90):
+    """Участвует ли владелец в чате: писал сам или к нему обращались (ответ, упоминание) за days дней.
+
+    Личный чат — всегда да. Группа, где он только читает, — «наблюдатель»: задачи там чужие.
+    """
+    if conn.execute("SELECT 1 FROM chats WHERE id=? AND kind='user'", (chat_id,)).fetchone():
+        return True
+    return conn.execute(
+        "SELECT 1 FROM messages m WHERE m.chat_id=? AND m.date>=? AND m.deleted_at IS NULL AND (m.out=1 OR "
+        "m.mentioned=1 OR EXISTS(SELECT 1 FROM messages r WHERE r.chat_id=m.chat_id AND r.id=m.reply_to "
+        "AND r.out=1)) LIMIT 1", (chat_id, now - days * 86400)).fetchone() is not None
+
+
 def promise_to_owner(conn, chat_id, msg_id, strict=False):
     """Есть ли у чужого обещания в группе признак, что оно дано владельцу. Модель одна этого не решает.
 
@@ -326,8 +345,7 @@ def promise_to_owner(conn, chat_id, msg_id, strict=False):
     if m["mentioned"] or conn.execute("SELECT 1 FROM messages WHERE chat_id=? AND id=? AND out=1",
                                       (chat_id, m["reply_to"])).fetchone():
         return True
-    stems = [re.escape(n.lower()[:max(4, len(n) - 2)]) for n in owner_names(conn)]
-    if stems and re.search(r"(?<!\w)(?:" + "|".join(stems) + ")", (m["text"] or "").lower()):
+    if called_by_name(conn, m["text"]):
         return True
     if strict:
         return False
@@ -438,6 +456,11 @@ def search(conn, question, limit=30):
     return hits
 
 
+# слова о деле, а не имя чата: «задачи», «чатах», «планы» (но не «планета»)
+GENERIC = re.compile(r"(?:задач|чат|план|списк|список|проект|сообщени|переписк|работ|отч[её]т|групп|канал|клиент"
+                     r"|команд)\w{0,2}|видишь|скажи|покажи|запиши|зафиксируй")
+
+
 def named_chats(conn, question, limit=3):
     """Чаты, которые владелец назвал в вопросе: ссылка t.me/имя или @имя, иначе слово из названия чата.
 
@@ -454,13 +477,19 @@ def named_chats(conn, question, limit=3):
     if out:
         return out[:limit]
     for w in re.findall(r"\w{4,}", re.sub(r"\S*t\.me/\S+|@\w+", " ", question.lower())):
-        if w in STOP:
+        if w in STOP or GENERIC.fullmatch(w):
             continue
         stem = w[:max(3, len(w) - 2)]
         hit = [c["id"] for c in chats if (len(stem) > 3 or c["kind"] == "user")
                and re.search(r"(?<!\w)" + re.escape(stem), (c["title"] or "").lower())]
         out += hit if len(hit) <= 2 else []
     return list(dict.fromkeys(out))[:limit]
+
+
+def agrees(question):
+    """Короткое «да» на предложение записать задачи. Реплика целиком, а не начало: «давно?» — не согласие."""
+    return bool(re.fullmatch(r"\W*(?:да|ага|угу|давай|ок|окей|хорошо|запиши|записывай)"
+                             r"(?:[\s,]+(?:да|давай|запиши|записывай|пожалуйста))*\W*", question.lower()))
 
 
 def wants_record(question):
